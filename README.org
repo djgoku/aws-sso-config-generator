@@ -248,6 +248,9 @@ set a stable version before you merge.
 When a run stops, its error says why.
 
 - A build or signing step failed: use "Re-run failed jobs".
+- The publish job failed with a 403 about workflows: a workflow file changed on
+  =main= during the run, and a rerun fails again. Start a new =release= run on
+  =main=. Do not merge workflow changes while a release runs.
 - GitHub could not be read: run the workflow again.
 - A tag exists but its release is missing, a draft or lacks files: fix that
   release by hand, or bump the version. An old version is never rebuilt.
