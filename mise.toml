@@ -69,8 +69,6 @@ MIX_ENV=prod mix release --overwrite
 """
 
 [tasks.test]
-# TODO: fail if release-notes/<version>.md is missing — version-info.exs
-# requires it to create a non -dev GitHub release.
 run = """
 mix deps.get
 mix test

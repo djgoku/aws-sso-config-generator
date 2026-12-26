@@ -1,20 +1,34 @@
 # Generated from Workflow.pkl. DO NOT EDIT.
 name: release
 'on':
+  pull_request: {}
   push:
     branches:
     - main
-    tags:
-    - '*'
   workflow_dispatch: {}
 env:
   MISE_EXPERIMENTAL: 'true'
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      action: ${{ steps.plan.outputs.action }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+    - id: plan
+      run: scripts/release.sh plan
   build-linux:
+    if: needs.plan.outputs.action != 'skip'
+    needs:
+    - plan
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -47,7 +61,11 @@ jobs:
         name: burrito-linux
         path: burrito_out/
         if-no-files-found: error
+        overwrite: true
   build-windows:
+    if: needs.plan.outputs.action != 'skip'
+    needs:
+    - plan
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -78,7 +96,11 @@ jobs:
         name: burrito-windows
         path: burrito_out/
         if-no-files-found: error
+        overwrite: true
   build-macos:
+    if: needs.plan.outputs.action != 'skip'
+    needs:
+    - plan
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -110,39 +132,89 @@ jobs:
         name: burrito-macos
         path: burrito_out/
         if-no-files-found: error
-  release:
+        overwrite: true
+  package:
     needs:
+    - plan
     - build-linux
     - build-windows
     - build-macos
-    permissions:
-      attestations: write
-      contents: write
-      id-token: write
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-    - uses: jdx/mise-action@3c2e0cf82a5b2e5249f0d3635a4d83d0ae861518 # v4
-      with:
-        version: 2026.8.5
-        install: false
-        cache: false
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-      with:
-        path: ~/.local/share/mise
-        key: mise-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock') }}
-        restore-keys: mise-${{ runner.os }}-${{ runner.arch }}-
-    - run: mise install
     - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
       with:
         path: burrito_out
         pattern: burrito-*
         merge-multiple: true
-    - id: release
-      run: mise exec -- elixir version-info.exs
-    - uses: jdx/packslip@22be7aeb840156291e1ae795ca37b36a2dc1969c # v1
+    - run: scripts/release.sh package
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
       with:
-        tag: ${{ steps.release.outputs.version }}
+        name: release-files
+        path: burrito_out/
+        if-no-files-found: error
+        overwrite: true
+    - name: Install the pinned action's packslip
+      run: |-
+        set -euo pipefail
+        sha=$(grep -oE 'jdx/packslip@[0-9a-f]{40}' .github/workflows/main.yml | cut -d@ -f2)
+        dir="$RUNNER_TEMP/packslip-action"
+        mkdir -p "$dir"
+        gh api "repos/jdx/packslip/tarball/$sha" > "$dir.tar.gz"
+        tar -xzf "$dir.tar.gz" -C "$dir" --strip-components=1
+        PACKSLIP_ACTION_ROOT="$dir" PACKSLIP_VERSION='' PACKSLIP_PATH='' bash "$dir/scripts/install-packslip.sh"
+    - run: scripts/release.sh check-manifest
+  sign:
+    if: needs.plan.outputs.action == 'release'
+    needs:
+    - plan
+    - package
+    permissions:
+      attestations: write
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+    - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+      with:
+        name: release-files
+        path: burrito_out
+    - id: packslip
+      uses: jdx/packslip@22be7aeb840156291e1ae795ca37b36a2dc1969c # v1
+      with:
+        tag: ${{ needs.plan.outputs.version }}
         artifacts: burrito_out/*-linux* burrito_out/*-macos* burrito_out/*.exe
         manifest: packslip.toml
+        upload: false
+    - env:
+        BUNDLE: ${{ steps.packslip.outputs.bundle }}
+      run: scripts/release.sh verify-bundle "$BUNDLE"
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      with:
+        name: packslip-bundle
+        path: ${{ steps.packslip.outputs.bundle }}
+        if-no-files-found: error
+        overwrite: true
+  publish:
+    if: needs.plan.outputs.action == 'release'
+    needs:
+    - plan
+    - sign
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+    - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+      with:
+        name: release-files
+        path: burrito_out
+    - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+      with:
+        name: packslip-bundle
+        path: burrito_out
+    - run: scripts/release.sh publish

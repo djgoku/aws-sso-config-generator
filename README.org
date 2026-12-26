@@ -233,6 +233,30 @@ before re-testing a rebuild.
 - ~mise run gen-workflows~ - regenerate GitHub Actions YAML from the Pkl sources
 - ~mise run version-info-only~ - print the current mix.exs version
 
+*** Releasing
+
+To release, bump the version in =mix.exs= and add =release-notes/VERSION.md=.
+Merging to =main= builds, signs and publishes that version. A merge that keeps a
+released version publishes nothing and stays green. Pull requests build
+everything and publish nothing.
+
+A prerelease has a numbered suffix, such as =0.4.4-rc.1=. It needs no release
+notes. Push the branch, then start the =release= workflow on it by hand. It
+never becomes Latest. The =test= check stays red on a prerelease version, so
+set a stable version before you merge.
+
+When a run stops, its error says why.
+
+- A build or signing step failed: use "Re-run failed jobs".
+- The publish job failed with a 403 about workflows: a workflow file changed on
+  =main= during the run, and a rerun fails again. Start a new =release= run on
+  =main=. Do not merge workflow changes while a release runs.
+- GitHub could not be read: run the workflow again.
+- A tag exists but its release is missing, a draft or lacks files: fix that
+  release by hand, or bump the version. An old version is never rebuilt.
+- The run died while creating the release: delete the leftover draft by hand,
+  then run it again.
+
 
 ** PKCE and Device Code Process diagrams for AWS CLI and ~aws-sso-config-generator~
 

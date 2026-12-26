@@ -3,31 +3,62 @@ amends "@com.github.actions/Workflow.pkl"
 
 name = "release"
 
+// A push to main releases only when the version in mix.exs is new. A pull
+// request builds and checks everything and publishes nothing. A prerelease is
+// started by hand from a branch. The rules are in scripts/release.sh.
 on {
   workflow_dispatch = new {}
+  pull_request = new {}
   push = new {
-    tags { "*" }
     branches { "main" }
   }
 }
 
+// Jobs that need more than this grant it themselves.
+permissions {
+  contents = "read"
+}
+
 concurrency {
   group = "\(module.context.github.workflow)-\(module.context.github.ref)"
-  `cancel-in-progress` = true
+  // The converter below replaces this value.
+  `cancel-in-progress` = false
+}
+
+// A release must not be cancelled halfway, so only pull request runs are. The
+// template types cancel-in-progress as Boolean, so the expression is put in
+// when the YAML is rendered.
+output {
+  renderer {
+    converters {
+      ["concurrency.cancel-in-progress"] = (_) -> "${{ github.event_name == 'pull_request' }}"
+    }
+  }
 }
 
 env {
   ["MISE_EXPERIMENTAL"] = "true"
-  // The built-in GITHUB_TOKEN authenticates gh (release create/upload) in the
-  // release job and lets mise authenticate its GitHub downloads (rate limits).
-  // The release job grants it contents: write via permissions below.
+  // The built-in GITHUB_TOKEN authenticates gh and lets mise authenticate its
+  // GitHub downloads (rate limits). Only the publish job can write with it.
   ["GITHUB_TOKEN"] = "${{ secrets.GITHUB_TOKEN }}"
 }
 
-local miseSetupSteps = new Listing<Step> {
-  new {
-    uses = "actions/checkout@v7"
+local checkout: Step = new {
+  uses = "actions/checkout@v7"
+}
+
+// package, sign and publish install no mise, so nothing unpinned runs next to
+// the signing identity or the write token.
+local downloadReleaseFiles: Step = new {
+  uses = "actions/download-artifact@v8"
+  with {
+    ["name"] = "release-files"
+    ["path"] = "burrito_out"
   }
+}
+
+local miseSetupSteps = new Listing<Step> {
+  checkout
   // install: false — mise-action auto-adds --locked when mise.lock exists, and
   // the lock lacks linux-x64 (glibc) URLs for erlang and conda:xz-tools, so a
   // strict install aborts. cache: false because mise-action only saves a cache
@@ -79,10 +110,28 @@ local buildSetupSteps = new Listing<Step> {
 }
 
 jobs {
+  ["plan"] {
+    `runs-on` = "ubuntu-24.04"
+    `timeout-minutes` = 10
+    outputs {
+      ["action"] = "${{ steps.plan.outputs.action }}"
+      ["version"] = "${{ steps.plan.outputs.version }}"
+    }
+    steps {
+      checkout
+      new {
+        id = "plan"
+        run = "scripts/release.sh plan"
+      }
+    }
+  }
+
   // Builds both linux binaries on an arm64 runner: linux_aarch64 natively and
   // linux (x86_64) cross-compiled via zig, both with Burrito's precompiled
   // ERTS (custom_erts can't be used on linux — it skips Burrito's musl step).
   ["build-linux"] {
+    needs { "plan" }
+    `if` = "needs.plan.outputs.action != 'skip'"
     `runs-on` = "ubuntu-24.04-arm"
     `timeout-minutes` = 30
     steps {
@@ -101,6 +150,7 @@ jobs {
           ["name"] = "burrito-linux"
           ["path"] = "burrito_out/"
           ["if-no-files-found"] = "error"
+          ["overwrite"] = true
         }
       }
     }
@@ -110,6 +160,8 @@ jobs {
   // Split from build-linux so it runs in parallel. runner arch is irrelevant
   // for this cross-build.
   ["build-windows"] {
+    needs { "plan" }
+    `if` = "needs.plan.outputs.action != 'skip'"
     `runs-on` = "ubuntu-24.04-arm"
     `timeout-minutes` = 30
     steps {
@@ -126,6 +178,7 @@ jobs {
           ["name"] = "burrito-windows"
           ["path"] = "burrito_out/"
           ["if-no-files-found"] = "error"
+          ["overwrite"] = true
         }
       }
     }
@@ -136,6 +189,8 @@ jobs {
   // cross-builds macos (Intel/x86_64, deprecated) with the CDN ERTS.
   // Uploads the raw burrito_out binaries as an artifact.
   ["build-macos"] {
+    needs { "plan" }
+    `if` = "needs.plan.outputs.action != 'skip'"
     `runs-on` = "macos-latest"
     `timeout-minutes` = 30
     steps {
@@ -153,33 +208,25 @@ jobs {
           ["name"] = "burrito-macos"
           ["path"] = "burrito_out/"
           ["if-no-files-found"] = "error"
+          ["overwrite"] = true
         }
       }
     }
   }
 
-  // Single releasing job: downloads all target binaries into one burrito_out/
-  // so version-info.exs renames them, generates one checksums.txt covering
-  // every platform, creates the GitHub release, and uploads all artifacts.
-  ["release"] {
+  // Puts the five binaries under their release names, checksums them and
+  // checks packslip.toml against them.
+  ["package"] {
     `runs-on` = "ubuntu-24.04-arm"
     `timeout-minutes` = 15
-    // contents: write lets the built-in GITHUB_TOKEN create the release and
-    // upload assets. id-token: write lets packslip sign keylessly with this
-    // job's OIDC identity. attestations: write lets it attest the binaries'
-    // build provenance.
-    permissions {
-      contents = "write"
-      `id-token` = "write"
-      attestations = "write"
-    }
     needs {
+      "plan"
       "build-linux"
       "build-windows"
       "build-macos"
     }
     steps {
-      ...miseSetupSteps
+      checkout
       // merge-multiple flattens the burrito-* artifacts into a single
       // burrito_out/ (no per-artifact subdirectories).
       new {
@@ -191,18 +238,111 @@ jobs {
         }
       }
       new {
-        id = "release"
-        run = "mise exec -- elixir version-info.exs"
+        run = "scripts/release.sh package"
       }
-      // The globs skip the checksums file, which packslip would reject as an
-      // artifact.
       new {
+        uses = "actions/upload-artifact@v7"
+        with {
+          ["name"] = "release-files"
+          ["path"] = "burrito_out/"
+          ["if-no-files-found"] = "error"
+          ["overwrite"] = true
+        }
+      }
+      // The CLI of the packslip action the sign job uses, so a bump of the
+      // action is checked on its pull request.
+      new {
+        name = "Install the pinned action's packslip"
+        run = """
+          set -euo pipefail
+          sha=$(grep -oE 'jdx/packslip@[0-9a-f]{40}' .github/workflows/main.yml | cut -d@ -f2)
+          dir="$RUNNER_TEMP/packslip-action"
+          mkdir -p "$dir"
+          gh api "repos/jdx/packslip/tarball/$sha" > "$dir.tar.gz"
+          tar -xzf "$dir.tar.gz" -C "$dir" --strip-components=1
+          PACKSLIP_ACTION_ROOT="$dir" PACKSLIP_VERSION='' PACKSLIP_PATH='' bash "$dir/scripts/install-packslip.sh"
+          """
+      }
+      new {
+        run = "scripts/release.sh check-manifest"
+      }
+    }
+  }
+
+  ["sign"] {
+    `runs-on` = "ubuntu-24.04-arm"
+    `timeout-minutes` = 15
+    needs {
+      "plan"
+      "package"
+    }
+    `if` = "needs.plan.outputs.action == 'release'"
+    // id-token: write lets packslip sign keylessly with this job's OIDC
+    // identity. attestations: write lets it attest the binaries' build
+    // provenance.
+    permissions {
+      contents = "read"
+      `id-token` = "write"
+      attestations = "write"
+    }
+    steps {
+      checkout
+      downloadReleaseFiles
+      // The globs skip the checksums file, which packslip would reject as an
+      // artifact. upload: false, because the release does not exist yet.
+      new {
+        id = "packslip"
         uses = "jdx/packslip@v1"
         with {
-          ["tag"] = "${{ steps.release.outputs.version }}"
+          ["tag"] = "${{ needs.plan.outputs.version }}"
           ["artifacts"] = "burrito_out/*-linux* burrito_out/*-macos* burrito_out/*.exe"
           ["manifest"] = "packslip.toml"
+          ["upload"] = false
         }
+      }
+      new {
+        run = "scripts/release.sh verify-bundle \"$BUNDLE\""
+        env {
+          ["BUNDLE"] = "${{ steps.packslip.outputs.bundle }}"
+        }
+      }
+      new {
+        uses = "actions/upload-artifact@v7"
+        with {
+          ["name"] = "packslip-bundle"
+          ["path"] = "${{ steps.packslip.outputs.bundle }}"
+          ["if-no-files-found"] = "error"
+          ["overwrite"] = true
+        }
+      }
+    }
+  }
+
+  // Creates the release with all seven files in one step, after they are
+  // built, checksummed and signed.
+  ["publish"] {
+    `runs-on` = "ubuntu-24.04-arm"
+    `timeout-minutes` = 15
+    needs {
+      "plan"
+      "sign"
+    }
+    `if` = "needs.plan.outputs.action == 'release'"
+    permissions {
+      contents = "write"
+    }
+    steps {
+      checkout
+      downloadReleaseFiles
+      new {
+        uses = "actions/download-artifact@v8"
+        with {
+          ["name"] = "packslip-bundle"
+          ["path"] = "burrito_out"
+        }
+      }
+      new {
+        run = "scripts/release.sh publish"
       }
     }
   }
