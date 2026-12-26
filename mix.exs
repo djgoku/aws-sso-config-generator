@@ -4,7 +4,7 @@ defmodule AwsSsoConfigGenerator.MixProject do
   def project do
     [
       app: :aws_sso_config_generator,
-      version: "0.4.3",
+      version: "0.4.4",
       elixir: "~> 1.18",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
@@ -49,28 +49,29 @@ defmodule AwsSsoConfigGenerator.MixProject do
         steps: [:assemble, &Burrito.wrap/1],
         burrito: [
           targets: [
-            # linux must use Burrito's precompiled ERTS: a local (custom_erts)
-            # OTP makes Burrito skip its FetchMusl step, so src/musl-runtime.so
-            # is never written and the linux wrapper build fails with
-            # "unable to open 'musl-runtime.so'". custom_erts is darwin-only.
-            linux: [os: :linux, cpu: :x86_64],
-            linux_aarch64: [os: :linux, cpu: :aarch64],
+            # Burrito is archived and its server has no Erlang after 29.1, so
+            # these runtimes are ours: scripts/build-linux-erts.sh and
+            # scripts/fetch-macos-erts.sh put them in burrito_erts/.
+            linux: [os: :linux, cpu: :x86_64, custom_erts: own_erts("linux")],
+            linux_aarch64: [os: :linux, cpu: :aarch64, custom_erts: own_erts("linux_aarch64")],
             # macos (Intel/x86_64) is deprecated and will stop being built in a
             # future release; Apple has moved to Apple Silicon (macos_m1).
-            macos: [os: :darwin, cpu: :x86_64] ++ host_custom_erts(:darwin, :x86_64),
+            macos: [os: :darwin, cpu: :x86_64, custom_erts: own_erts("macos")],
             macos_m1: [os: :darwin, cpu: :aarch64] ++ host_custom_erts(:darwin, :aarch64),
             windows: [os: :windows, cpu: :x86_64]
-          ]
+          ],
+          extra_steps: [fetch: [post: [AwsSsoConfigGenerator.MuslRuntime]]]
         ]
       ]
     ]
   end
 
+  defp own_erts(target), do: Path.expand("burrito_erts/#{target}.tar.gz", __DIR__)
+
   # Reuse the mise-installed OTP for Burrito's ERTS instead of downloading one
   # from Burrito's CDN. Restricted to darwin targets built on a matching darwin
-  # host: a local (:local_unpacked) ERTS makes Burrito skip its Linux
-  # musl-runtime fetch, breaking the linux wrapper build, and can't substitute
-  # a foreign OTP across os/cpu. Returns [] for anything else.
+  # host, because it can't stand in for a foreign os/cpu. Returns [] for
+  # anything else.
   defp host_custom_erts(target_os, target_cpu) do
     host_os =
       case :os.type() do
@@ -95,4 +96,19 @@ defmodule AwsSsoConfigGenerator.MixProject do
       []
     end
   end
+end
+
+defmodule AwsSsoConfigGenerator.MuslRuntime do
+  # Burrito embeds a musl in the linux binaries and unpacks it at startup, to
+  # the path that the runtime's programs name as their interpreter. Burrito
+  # does this only for its own runtimes, so this does it for ours.
+  def execute(%{target: %{os: :linux, erts_source: {_, path: erts}}} = context) do
+    musl = File.read!(Path.join(erts, "musl-runtime.so"))
+    File.write!(Path.join([context.self_dir, "src", "musl-runtime.so"]), musl)
+    hash = Base.encode16(:crypto.hash(:sha256, musl), case: :lower)
+    env = {"__BURRITO_MUSL_RUNTIME_PATH", "/tmp/libc-musl-#{hash}.so"}
+    %{context | extra_build_env: [env | context.extra_build_env]}
+  end
+
+  def execute(context), do: context
 end

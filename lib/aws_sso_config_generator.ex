@@ -30,6 +30,7 @@ defmodule AwsSsoConfigGenerator do
             start_url: nil,
             template: %{},
             template_file: nil,
+            user_code: nil,
             verification_uri_complete: nil
 
   def main(_) do
@@ -55,7 +56,7 @@ defmodule AwsSsoConfigGenerator do
       |> Util.sso_oidc_register_client()
       |> Util.sso_oidc_start_authorization()
 
-    output = Util.console_output(config.verification_uri_complete)
+    output = Util.console_output(config)
     IO.puts(output)
 
     Util.browser_open(config.verification_uri_complete)

@@ -224,6 +224,19 @@ Other tasks:
 
 - ~mise run do-all~ - full local release build (all Burrito targets)
 
+The Linux and Intel macOS binaries need an Erlang runtime in =burrito_erts/=
+first. Rebuild them when the Erlang version in =mise.lock= changes:
+
+#+begin_example
+scripts/fetch-macos-erts.sh burrito_erts/macos.tar.gz
+
+# once per architecture, in an Alpine container of that architecture
+docker run --rm --platform linux/amd64 -v "$PWD:/repo" -w /repo alpine:3.22 \
+  scripts/build-linux-erts.sh burrito_erts/linux.tar.gz
+docker run --rm --platform linux/arm64 -v "$PWD:/repo" -w /repo alpine:3.22 \
+  scripts/build-linux-erts.sh burrito_erts/linux_aarch64.tar.gz
+#+end_example
+
 *Note (testing Burrito builds):* the wrapper extracts its payload to
 ~~/Library/Application Support/.burrito/<app>_erts-<erts>_<version>~ and reuses
 it on every launch. A rebuilt binary at the same version will keep running the

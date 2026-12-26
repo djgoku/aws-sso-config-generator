@@ -43,6 +43,8 @@ env {
   ["GITHUB_TOKEN"] = "${{ secrets.GITHUB_TOKEN }}"
 }
 
+local alpine = "alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f"
+
 local checkout: Step = new {
   uses = "actions/checkout@v7"
 }
@@ -126,16 +128,77 @@ jobs {
     }
   }
 
-  // Builds both linux binaries on an arm64 runner: linux_aarch64 natively and
-  // linux (x86_64) cross-compiled via zig, both with Burrito's precompiled
-  // ERTS (custom_erts can't be used on linux — it skips Burrito's musl step).
-  ["build-linux"] {
+  // Builds the Erlang runtime for each linux binary: Burrito's server has none
+  // after 29.1. mise compiles it in Alpine, once per lock file, then it comes
+  // from the cache.
+  ["erts-linux"] {
     needs { "plan" }
+    `if` = "needs.plan.outputs.action != 'skip'"
+    strategy {
+      matrix {
+        ["include"] = new Listing {
+          new Mapping {
+            ["target"] = "linux"
+            ["runner"] = "ubuntu-24.04"
+          }
+          new Mapping {
+            ["target"] = "linux_aarch64"
+            ["runner"] = "ubuntu-24.04-arm"
+          }
+        }
+      }
+    }
+    `runs-on` = "${{ matrix.runner }}"
+    `timeout-minutes` = 30
+    steps {
+      checkout
+      new {
+        id = "cache"
+        uses = "actions/cache@v6"
+        with {
+          ["path"] = "burrito_erts"
+          ["key"] = "erts-${{ matrix.target }}-${{ hashFiles('mise.lock', 'scripts/build-linux-erts.sh') }}"
+        }
+      }
+      new {
+        `if` = "steps.cache.outputs.cache-hit != 'true'"
+        run = """
+          docker run --rm -v "$PWD:/repo" -w /repo \(alpine) \\
+            scripts/build-linux-erts.sh burrito_erts/${{ matrix.target }}.tar.gz
+          """
+      }
+      new {
+        uses = "actions/upload-artifact@v7"
+        with {
+          ["name"] = "erts-${{ matrix.target }}"
+          ["path"] = "burrito_erts/"
+          ["if-no-files-found"] = "error"
+          ["overwrite"] = true
+        }
+      }
+    }
+  }
+
+  // Builds both linux binaries on an arm64 runner: linux_aarch64 natively and
+  // linux (x86_64) cross-compiled via zig, with the runtimes from erts-linux.
+  ["build-linux"] {
+    needs {
+      "plan"
+      "erts-linux"
+    }
     `if` = "needs.plan.outputs.action != 'skip'"
     `runs-on` = "ubuntu-24.04-arm"
     `timeout-minutes` = 30
     steps {
       ...buildSetupSteps
+      new {
+        uses = "actions/download-artifact@v8"
+        with {
+          ["path"] = "burrito_erts"
+          ["pattern"] = "erts-*"
+          ["merge-multiple"] = true
+        }
+      }
       new {
         run = """
           mise run deps-prod
@@ -185,8 +248,8 @@ jobs {
   }
 
   // Builds macos_m1 natively on an arm64 runner so Burrito reuses the
-  // mise-installed OTP instead of downloading the universal CDN ERTS, and
-  // cross-builds macos (Intel/x86_64, deprecated) with the CDN ERTS.
+  // mise-installed OTP, and cross-builds macos (Intel/x86_64, deprecated) with
+  // the runtime mise would install on an Intel Mac.
   // Uploads the raw burrito_out binaries as an artifact.
   ["build-macos"] {
     needs { "plan" }
@@ -198,6 +261,7 @@ jobs {
       new {
         run = """
           mise run deps-prod
+          scripts/fetch-macos-erts.sh burrito_erts/macos.tar.gz
           BURRITO_TARGET=macos_m1 mise run release
           BURRITO_TARGET=macos mise run release
           """

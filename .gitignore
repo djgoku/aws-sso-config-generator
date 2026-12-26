@@ -33,3 +33,6 @@ notes.org
 /.mise-mix/
 /.nix-hex/
 mise.local.toml
+
+# Erlang runtimes for Burrito (scripts/*-erts.sh)
+/burrito_erts/
