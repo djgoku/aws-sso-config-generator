@@ -223,6 +223,7 @@ defmodule AwsSsoConfigGenerator.Util do
          "deviceCode" => device_code,
          "expiresIn" => expires_in,
          "interval" => interval,
+         "userCode" => user_code,
          "verificationUriComplete" => verification_uri_complete
        }, _other} ->
         %{
@@ -230,6 +231,7 @@ defmodule AwsSsoConfigGenerator.Util do
           | device_code: device_code,
             expires_in: expires_in,
             interval: interval,
+            user_code: user_code,
             verification_uri_complete: verification_uri_complete
         }
 
@@ -529,7 +531,7 @@ defmodule AwsSsoConfigGenerator.Util do
     %{config | iam_identity_center: iam_identity_center}
   end
 
-  def console_output(url) do
+  def console_output(config) do
     """
     aws-sso-config-generator #{Application.spec(:aws_sso_config_generator, :vsn)}
 
@@ -539,8 +541,15 @@ defmodule AwsSsoConfigGenerator.Util do
 
     Verification URI (copy and paste into browser if it doesn't open.)
 
-      #{url}
+      #{config.verification_uri_complete}
+    #{user_code_output(config.user_code)}
     """
+  end
+
+  defp user_code_output(nil), do: ""
+
+  defp user_code_output(user_code) do
+    "\nCheck that the browser shows this code: #{user_code}\n"
   end
 
   def aws_request_options() do
