@@ -93,49 +93,49 @@ url = "https://conda.anaconda.org/conda-forge/win-64/vcomp14-14.52.37029-h54d7a3
 checksum = "sha256:a4f93f374563607c7411bd1538e49bcfee42f82fb07bfd7891cb692937aafff8"
 
 [[tools."aqua:ip7z/7zip"]]
-version = "26.06"
+version = "26.07"
 backend = "aqua:ip7z/7zip"
 
 [tools."aqua:ip7z/7zip"."platforms.linux-arm64"]
-checksum = "sha256:edcc408aacce77da5223728f2eceb5e9f6dc713b8a9df934ad21e2a7f7560627"
-url = "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-linux-arm64.tar.xz"
-url_api = "https://api.github.com/repos/ip7z/7zip/releases/assets/720543482"
+checksum = "sha256:0258c6db458e72ea7bdcf7537f5ea7a0668b6427dd87858aebec715a31d6149b"
+url = "https://github.com/ip7z/7zip/releases/download/26.07/7z2607-linux-arm64.tar.xz"
+url_api = "https://api.github.com/repos/ip7z/7zip/releases/assets/970765385"
 
 [tools."aqua:ip7z/7zip"."platforms.linux-arm64-musl"]
-checksum = "sha256:edcc408aacce77da5223728f2eceb5e9f6dc713b8a9df934ad21e2a7f7560627"
+checksum = "sha256:0258c6db458e72ea7bdcf7537f5ea7a0668b6427dd87858aebec715a31d6149b"
 checksum_source = "mise-versions"
-url = "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-linux-arm64.tar.xz"
-url_api = "https://api.github.com/repos/ip7z/7zip/releases/assets/720543482"
+url = "https://github.com/ip7z/7zip/releases/download/26.07/7z2607-linux-arm64.tar.xz"
+url_api = "https://api.github.com/repos/ip7z/7zip/releases/assets/970765385"
 
 [tools."aqua:ip7z/7zip"."platforms.linux-x64"]
-checksum = "sha256:2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e"
+checksum = "sha256:727abe35ce156da6eb45c369467e2d10ca22939b647fe5c011745d9556a55615"
 checksum_source = "mise-versions"
-url = "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-linux-x64.tar.xz"
-url_api = "https://api.github.com/repos/ip7z/7zip/releases/assets/720543605"
+url = "https://github.com/ip7z/7zip/releases/download/26.07/7z2607-linux-x64.tar.xz"
+url_api = "https://api.github.com/repos/ip7z/7zip/releases/assets/970765451"
 
 [tools."aqua:ip7z/7zip"."platforms.linux-x64-musl"]
-checksum = "sha256:2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e"
+checksum = "sha256:727abe35ce156da6eb45c369467e2d10ca22939b647fe5c011745d9556a55615"
 checksum_source = "mise-versions"
-url = "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-linux-x64.tar.xz"
-url_api = "https://api.github.com/repos/ip7z/7zip/releases/assets/720543605"
+url = "https://github.com/ip7z/7zip/releases/download/26.07/7z2607-linux-x64.tar.xz"
+url_api = "https://api.github.com/repos/ip7z/7zip/releases/assets/970765451"
 
 [tools."aqua:ip7z/7zip"."platforms.macos-arm64"]
-checksum = "sha256:b6f17920b4240940461dac8ef4009891881ac44d2a5ead625ede2ec8472185dd"
+checksum = "sha256:c3278c141c50d4dbd3a6e884a88ef25802f1b64bdbdd49ee1525c180c58cf400"
 checksum_source = "mise-versions"
-url = "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-mac.tar.xz"
-url_api = "https://api.github.com/repos/ip7z/7zip/releases/assets/720543872"
+url = "https://github.com/ip7z/7zip/releases/download/26.07/7z2607-mac.tar.xz"
+url_api = "https://api.github.com/repos/ip7z/7zip/releases/assets/970765810"
 
 [tools."aqua:ip7z/7zip"."platforms.macos-x64"]
-checksum = "sha256:b6f17920b4240940461dac8ef4009891881ac44d2a5ead625ede2ec8472185dd"
+checksum = "sha256:c3278c141c50d4dbd3a6e884a88ef25802f1b64bdbdd49ee1525c180c58cf400"
 checksum_source = "mise-versions"
-url = "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-mac.tar.xz"
-url_api = "https://api.github.com/repos/ip7z/7zip/releases/assets/720543872"
+url = "https://github.com/ip7z/7zip/releases/download/26.07/7z2607-mac.tar.xz"
+url_api = "https://api.github.com/repos/ip7z/7zip/releases/assets/970765810"
 
 [tools."aqua:ip7z/7zip"."platforms.windows-x64"]
-checksum = "sha256:396c180f12d2247c24b0b1fcd482c6fc2a2700f61211ffede1061dd971f5e104"
+checksum = "sha256:085ccc68e773f0ab98de0cd67460f1cc942c43302182e1c03f2b909de7886f4b"
 checksum_source = "mise-versions"
-url = "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-extra.7z"
-url_api = "https://api.github.com/repos/ip7z/7zip/releases/assets/720543114"
+url = "https://github.com/ip7z/7zip/releases/download/26.07/7z2607-extra.7z"
+url_api = "https://api.github.com/repos/ip7z/7zip/releases/assets/970765156"
 
 [[tools."conda:xz-tools"]]
 version = "5.8.5"
